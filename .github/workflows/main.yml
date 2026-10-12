@@ -1,0 +1,56 @@
+name: Deploy Ominiyet Auth
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install pnpm
+        run: npm install -g pnpm
+
+      - name: Install dependencies
+        run: pnpm install --config.ignore-scripts=true
+
+      - name: Write .env.production file
+        run: |
+          cat > .env.production << 'EOF'
+          PORT=5002
+          NODE_ENV=production
+          NEXT_PUBLIC_API_URL=${{ secrets.NEXT_PUBLIC_API_URL }}
+          NEXT_PUBLIC_API_BASE_URL=${{ secrets.NEXT_PUBLIC_API_BASE_URL }}
+          NEXT_PUBLIC_MAIN_URL=${{ secrets.NEXT_PUBLIC_MAIN_URL }}
+          NEXT_PUBLIC_AUTH_URL=${{ secrets.NEXT_PUBLIC_AUTH_URL }}
+          NEXT_PUBLIC_ADMIN_URL=${{ secrets.NEXT_PUBLIC_ADMIN_URL }}
+          NEXT_PUBLIC_COOKIE_DOMAIN=${{ secrets.NEXT_PUBLIC_COOKIE_DOMAIN }}
+          NEXT_PUBLIC_COOKIE_SECURE=${{ secrets.NEXT_PUBLIC_COOKIE_SECURE }}
+          NEXT_PUBLIC_COOKIE_MAX_AGE_DAYS=${{ secrets.NEXT_PUBLIC_COOKIE_MAX_AGE_DAYS }}
+          EOF
+
+      - name: Build
+        run: pnpm build
+
+      - name: Deploy
+        run: |
+          rm -rf /opt/ominiyet/ominiyet-auth/.next
+          rm -rf /opt/ominiyet/ominiyet-auth/public
+          cp -r .next/standalone/. /opt/ominiyet/ominiyet-auth/
+          cp -r .next/static /opt/ominiyet/ominiyet-auth/.next/static
+          cp -r public /opt/ominiyet/ominiyet-auth/public
+
+      - name: Restart PM2
+        run: |
+          pm2 restart ominiyet-auth --update-env || PORT=5002 pm2 start /opt/ominiyet/ominiyet-auth/server.js --name ominiyet-auth
+          pm2 save
