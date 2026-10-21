@@ -16,8 +16,8 @@ import { getAccessToken, getRefreshToken } from "./cookieService";
 
 // ─── Configuration ────────────────────────────────────────────────────────────
 
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8082";
+const rawBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
+const API_BASE_URL = (rawBaseUrl && rawBaseUrl.length > 0 ? rawBaseUrl : "http://localhost:8082").replace(/\/+$/, "");
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 

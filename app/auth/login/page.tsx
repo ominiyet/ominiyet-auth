@@ -1,21 +1,11 @@
 "use client";
 
-import { useState, useRef, useEffect, Suspense } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useUserLocation } from "@/hooks/useUserLocation";
-import { useDialCode } from "@/hooks/useDialCode";
-import { authService, ApiError, buildVerifyOtpUrl, buildVerifyEmailUrl } from "@/service";
-import { buildAuthRouteUrl, ROUTES } from "@/service/navigationService";
-import {
-  motion,
-  AnimatePresence,
-  type Variants,
-} from "framer-motion";
+import { useState, Suspense } from "react";
+import { useSearchParams } from "next/navigation";
+import { authService, ApiError } from "@/service";
+import { buildAuthRouteUrl, ROUTES, type RedirectParams } from "@/service/navigationService";
+import { motion, AnimatePresence, type Variants } from "framer-motion";
 import Link from "next/link";
-
-// ── Types ────────────────────────────────────────────────────────────────────
-
-type Tab = "phone" | "email";
 
 interface EmailForm {
   email: string;
@@ -23,17 +13,10 @@ interface EmailForm {
   showPassword: boolean;
 }
 
-interface PhoneForm {
-  phone: string;
-}
-
 interface FieldError {
   email?: string;
   password?: string;
-  phone?: string;
 }
-
-// ── Animation Variants ───────────────────────────────────────────────────────
 
 const cardVariants: Variants = {
   hidden: { opacity: 0, y: 32, scale: 0.97 },
@@ -43,23 +26,6 @@ const cardVariants: Variants = {
     scale: 1,
     transition: { duration: 0.45, ease: [0.22, 1, 0.36, 1] },
   },
-};
-
-const formVariants: Variants = {
-  enter: (dir: number) => ({
-    opacity: 0,
-    x: dir > 0 ? 40 : -40,
-  }),
-  center: {
-    opacity: 1,
-    x: 0,
-    transition: { duration: 0.32, ease: [0.22, 1, 0.36, 1] },
-  },
-  exit: (dir: number) => ({
-    opacity: 0,
-    x: dir > 0 ? -40 : 40,
-    transition: { duration: 0.22, ease: [0.55, 0, 1, 0.45] },
-  }),
 };
 
 const fieldVariants: Variants = {
@@ -85,8 +51,6 @@ const errorVariants: Variants = {
   },
 };
 
-// ── Validation ───────────────────────────────────────────────────────────────
-
 function validateEmail(email: string): string | undefined {
   if (!email.trim()) return "Email is required";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
@@ -97,16 +61,6 @@ function validatePassword(password: string): string | undefined {
   if (!password) return "Password is required";
   if (password.length < 6) return "Password must be at least 6 characters";
 }
-
-function validatePhone(phone: string): string | undefined {
-  if (!phone.trim()) return "Phone number is required";
-  const digits = phone.replace(/[\s\-().]/g, "");
-  if (!/^\d+$/.test(digits)) return "Enter digits only";
-  if (digits.length < 4 || digits.length > 15)
-    return "Enter a valid phone number";
-}
-
-// ── Icons ────────────────────────────────────────────────────────────────────
 
 function EyeIcon({ open }: { open: boolean }) {
   return open ? (
@@ -122,23 +76,6 @@ function EyeIcon({ open }: { open: boolean }) {
   );
 }
 
-function ChevronDown() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="w-4 h-4">
-      <polyline points="6 9 12 15 18 9" />
-    </svg>
-  );
-}
-
-function SearchIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="w-4 h-4">
-      <circle cx="11" cy="11" r="8" />
-      <line x1="21" y1="21" x2="16.65" y2="16.65" />
-    </svg>
-  );
-}
-
 function Spinner({ small }: { small?: boolean }) {
   const size = small ? "w-4 h-4" : "w-5 h-5";
   return (
@@ -148,8 +85,6 @@ function Spinner({ small }: { small?: boolean }) {
     </svg>
   );
 }
-
-// ── Animated Field Wrapper ───────────────────────────────────────────────────
 
 function AnimatedField({ index, children }: { index: number; children: React.ReactNode }) {
   return (
@@ -163,8 +98,6 @@ function AnimatedField({ index, children }: { index: number; children: React.Rea
     </motion.div>
   );
 }
-
-// ── Error Message ────────────────────────────────────────────────────────────
 
 function ErrorMessage({ id, message }: { id: string; message?: string }) {
   return (
@@ -240,20 +173,21 @@ function SubmitButton({
         {isSubmitting ? (
           <motion.span
             key="loading"
-            className="flex items-center gap-2"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.15 }}
+            className="flex items-center gap-2"
           >
-            <Spinner small /> {loadingLabel}
+            <Spinner small />
+            {loadingLabel}
           </motion.span>
         ) : (
           <motion.span
             key="idle"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.15 }}
           >
             {label}
@@ -264,52 +198,23 @@ function SubmitButton({
   );
 }
 
-// ── Main Content Component ───────────────────────────────────────────────────
-
 function LoginContent() {
   const searchParams = useSearchParams();
-  const [activeTab, setActiveTab] = useState<Tab>("phone");
-  const [direction, setDirection] = useState(1);
-
   const app = searchParams.get("app");
   const returnPath = searchParams.get("returnPath");
-  const redirect = { app, returnPath };
-  const signupUrl = buildAuthRouteUrl(ROUTES.SIGNUP, redirect);
-  const forgotPasswordUrl = buildAuthRouteUrl(ROUTES.FORGOT_PASSWORD, redirect);
+  const redirect: RedirectParams = { app, returnPath };
 
   const [emailForm, setEmailForm] = useState<EmailForm>({
     email: "",
     password: "",
     showPassword: false,
   });
-  const [phoneForm, setPhoneForm] = useState<PhoneForm>({ phone: "" });
+
   const [errors, setErrors] = useState<FieldError>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
 
-  const router = useRouter();
-  const [dropdownOpen, setDropdownOpen] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
-
-  const { location, loading: locationLoading } = useUserLocation();
-  const {
-    filteredCodes,
-    loading: codesLoading,
-    searchQuery,
-    setSearchQuery,
-    selectedCode,
-    setSelectedCode,
-  } = useDialCode(location?.iso2);
-
-  useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setDropdownOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, []);
+  const forgotPasswordUrl = buildAuthRouteUrl(ROUTES.FORGOT_PASSWORD, redirect);
 
   function handleEmailChange(e: React.ChangeEvent<HTMLInputElement>) {
     const { name, value } = e.target;
@@ -338,58 +243,12 @@ function LoginContent() {
         if (err instanceof ApiError && err.errors) {
           setErrors(err.errors as FieldError);
         } else {
-          const message = err instanceof Error ? err.message : "Sign in failed. Please try again.";
-          if (message.includes("EMAIL_NOT_VERIFIED") || message.includes("not verified")) {
-            router.push(buildVerifyEmailUrl(emailForm.email.trim(), redirect));
-          } else {
-            setApiError(message);
-          }
+          const message = err instanceof Error ? err.message : "Sign in failed. Please check your credentials.";
+          setApiError(message);
         }
       })
       .finally(() => setIsSubmitting(false));
   }
-
-  function handlePhoneChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const value = e.target.value;
-    if (/^[\d\s\-().]*$/.test(value)) {
-      setPhoneForm({ phone: value });
-      setErrors((prev) => ({ ...prev, phone: undefined }));
-    }
-  }
-
-  function handlePhoneSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const phoneError = validatePhone(phoneForm.phone);
-    setErrors({ phone: phoneError });
-    if (phoneError) return;
-
-    setIsSubmitting(true);
-    setApiError(null);
-
-    const dialCode = selectedCode?.code ?? "+94";
-    const isoCode = selectedCode?.iso2 ?? "LK";
-    const phone = phoneForm.phone.replace(/[\s\-().]/g, "");
-
-    authService
-      .sendLoginOtp({ phone, dialCode, isoCode })
-      .then((res) => {
-        router.push(buildVerifyOtpUrl({ mode: "login", phone, dialCode, isoCode, redirect, devOtp: res.devOtp }));
-      })
-      .catch((err) => {
-        setApiError(err instanceof Error ? err.message : "Failed to send OTP. Please try again.");
-      })
-      .finally(() => setIsSubmitting(false));
-  }
-
-  function switchTab(tab: Tab) {
-    if (tab === activeTab) return;
-    setDirection(tab === "email" ? 1 : -1);
-    setActiveTab(tab);
-    setErrors({});
-    setIsSubmitting(false);
-  }
-
-  const isLoading = locationLoading || codesLoading;
 
   return (
     <div
@@ -434,369 +293,111 @@ function LoginContent() {
                 Ominiyet Villa
               </h1>
               <p className="text-sm mt-0.5" style={{ color: "var(--color-subtle)" }}>
-                Sign in to your luxury guest account
+                Sign in to your account
               </p>
             </div>
           </motion.div>
 
-          {/* Tab switcher */}
-          <motion.div
-            className="flex rounded-full p-1 mb-6 relative"
-            style={{ background: "var(--color-tab-bg)" }}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.25, duration: 0.3 }}
+          {/* Email & Password Form */}
+          <form
+            onSubmit={handleEmailSubmit}
+            noValidate
+            className="space-y-4"
           >
-            {(["phone", "email"] as Tab[]).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => switchTab(tab)}
-                className="flex-1 py-2 rounded-full text-sm font-medium transition-colors duration-200 cursor-pointer relative z-10"
-                style={{
-                  color: activeTab === tab ? "#fff" : "var(--color-primary)",
-                }}
+            {/* Email */}
+            <AnimatedField index={0}>
+              <label
+                htmlFor="email"
+                className="block text-sm font-medium mb-1.5"
+                style={{ color: "var(--color-text)" }}
               >
-                {activeTab === tab && (
-                  <motion.span
-                    layoutId="tab-pill"
-                    className="absolute inset-0 rounded-full"
-                    style={{
-                      background: "var(--color-warning)",
-                      boxShadow: "0 1px 4px rgba(0,0,0,0.15)",
-                      zIndex: -1,
-                    }}
-                    transition={{ type: "spring", stiffness: 380, damping: 30 }}
-                  />
-                )}
-                {tab === "phone" ? "Phone & OTP" : "Email & Password"}
-              </button>
-            ))}
-          </motion.div>
+                Email address
+              </label>
+              <input
+                id="email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                value={emailForm.email}
+                onChange={handleEmailChange}
+                placeholder="host@ominiyet.com"
+                className="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-all duration-150"
+                style={inputStyle(errors.email)}
+                onFocus={(e) => handleFocusStyle(e, errors.email)}
+                onBlur={(e) => handleBlurStyle(e, errors.email)}
+              />
+              <ErrorMessage id="email-err" message={errors.email} />
+            </AnimatedField>
 
-          {/* Forms */}
-          <div className="overflow-hidden">
-            <AnimatePresence mode="wait" custom={direction}>
-              {activeTab === "phone" ? (
-                <motion.form
-                  key="phone-form"
-                  custom={direction}
-                  variants={formVariants}
-                  initial="enter"
-                  animate="center"
-                  exit="exit"
-                  onSubmit={handlePhoneSubmit}
-                  noValidate
-                  className="space-y-4"
+            {/* Password */}
+            <AnimatedField index={1}>
+              <div className="flex items-center justify-between mb-1.5">
+                <label
+                  htmlFor="password"
+                  className="block text-sm font-medium"
+                  style={{ color: "var(--color-text)" }}
                 >
-                  <AnimatedField index={0}>
-                    <label
-                      className="block text-sm font-medium mb-1.5"
-                      style={{ color: "var(--color-text)" }}
-                    >
-                      Phone number
-                    </label>
-
-                    <div className="flex gap-2">
-                      {/* Dial code picker */}
-                      <div className="relative flex-shrink-0" ref={dropdownRef}>
-                        <motion.button
-                          type="button"
-                          onClick={() => setDropdownOpen((v) => !v)}
-                          disabled={isLoading}
-                          whileTap={{ scale: 0.96 }}
-                          className="flex items-center gap-1.5 h-full rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-150 cursor-pointer disabled:opacity-60"
-                          style={{
-                            border: `1.5px solid var(--color-border)`,
-                            background: "var(--color-surface)",
-                            color: "var(--color-text)",
-                            minWidth: "90px",
-                            whiteSpace: "nowrap",
-                          }}
-                        >
-                          {isLoading ? (
-                            <Spinner small />
-                          ) : (
-                            <>
-                              <span className="text-lg leading-none">{selectedCode?.flag}</span>
-                              <span className="text-xs font-semibold">{selectedCode?.code}</span>
-                            </>
-                          )}
-                          <motion.span
-                            animate={{ rotate: dropdownOpen ? 180 : 0 }}
-                            transition={{ duration: 0.2 }}
-                          >
-                            <ChevronDown />
-                          </motion.span>
-                        </motion.button>
-
-                        <AnimatePresence>
-                          {dropdownOpen && (
-                            <motion.div
-                              key="dropdown"
-                              initial={{ opacity: 0, y: -8, scale: 0.97 }}
-                              animate={{ opacity: 1, y: 0, scale: 1 }}
-                              exit={{ opacity: 0, y: -8, scale: 0.97 }}
-                              transition={{ duration: 0.18, ease: "easeOut" }}
-                              className="absolute left-0 top-full mt-1 z-50 rounded-xl shadow-xl overflow-hidden"
-                              style={{
-                                width: "260px",
-                                background: "var(--color-bg)",
-                                border: "1.5px solid var(--color-border)",
-                                maxHeight: "280px",
-                                display: "flex",
-                                flexDirection: "column",
-                              }}
-                            >
-                              <div
-                                className="flex items-center gap-2 px-3 py-2"
-                                style={{ borderBottom: "1px solid var(--color-border)" }}
-                              >
-                                <span style={{ color: "var(--color-subtle)" }}>
-                                  <SearchIcon />
-                                </span>
-                                <input
-                                  type="text"
-                                  autoFocus
-                                  value={searchQuery}
-                                  onChange={(e) => setSearchQuery(e.target.value)}
-                                  placeholder="Search country or code…"
-                                  className="flex-1 text-sm outline-none bg-transparent"
-                                  style={{
-                                    color: "var(--color-text)",
-                                    fontFamily: "var(--font-sans)",
-                                  }}
-                                />
-                              </div>
-
-                              <div className="overflow-y-auto scrollbar-hide">
-                                {filteredCodes.length === 0 ? (
-                                  <p
-                                    className="px-4 py-3 text-sm"
-                                    style={{ color: "var(--color-subtle)" }}
-                                  >
-                                    No results
-                                  </p>
-                                ) : (
-                                  filteredCodes.map((c, i) => (
-                                    <motion.button
-                                      key={`${c.iso2}-${c.code}`}
-                                      type="button"
-                                      initial={{ opacity: 0, x: -6 }}
-                                      animate={{ opacity: 1, x: 0 }}
-                                      transition={{ delay: i * 0.02, duration: 0.15 }}
-                                      onClick={() => {
-                                        setSelectedCode(c);
-                                        setDropdownOpen(false);
-                                        setSearchQuery("");
-                                        setErrors((prev) => ({ ...prev, phone: undefined }));
-                                      }}
-                                      className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-left transition-colors cursor-pointer"
-                                      style={{
-                                        color: "var(--color-text)",
-                                        background:
-                                          selectedCode?.iso2 === c.iso2
-                                            ? "var(--color-green-tint-10)"
-                                            : "transparent",
-                                        fontFamily: "var(--font-sans)",
-                                      }}
-                                      whileHover={{
-                                        background:
-                                          selectedCode?.iso2 === c.iso2
-                                            ? "var(--color-green-tint-10)"
-                                            : "var(--color-surface)",
-                                      }}
-                                    >
-                                      <span className="text-xl leading-none w-6 text-center flex-shrink-0">
-                                        {c.flag}
-                                      </span>
-                                      <span className="flex-1 truncate">{c.name}</span>
-                                      <span
-                                        className="text-xs font-semibold flex-shrink-0"
-                                        style={{ color: "var(--color-subtle)" }}
-                                      >
-                                        {c.code}
-                                      </span>
-                                    </motion.button>
-                                  ))
-                                )}
-                              </div>
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
-                      </div>
-
-                      {/* Phone input */}
-                      <div className="flex-1">
-                        <input
-                          type="tel"
-                          inputMode="numeric"
-                          value={phoneForm.phone}
-                          onChange={handlePhoneChange}
-                          placeholder="712 345 6789"
-                          className="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-all duration-150"
-                          style={inputStyle(errors.phone)}
-                          onFocus={(e) => handleFocusStyle(e, errors.phone)}
-                          onBlur={(e) => handleBlurStyle(e, errors.phone)}
-                        />
-                      </div>
-                    </div>
-
-                    <ErrorMessage id="phone-err" message={errors.phone} />
-
-                    <p className="mt-2 text-xs" style={{ color: "var(--color-subtle)" }}>
-                      We&apos;ll send a one-time SMS verification code to this number.
-                    </p>
-                  </AnimatedField>
-
-                  <AnimatedField index={1}>
-                    {apiError && (
-                      <p
-                        className="text-xs text-center mb-2 px-3 py-2 rounded-lg"
-                        style={{ color: "var(--color-danger)", background: "var(--color-danger-tint-6)" }}
-                      >
-                        {apiError}
-                      </p>
-                    )}
-                    <SubmitButton
-                      isSubmitting={isSubmitting}
-                      disabled={isLoading}
-                      label="Send OTP"
-                      loadingLabel="Sending OTP..."
-                    />
-                  </AnimatedField>
-                </motion.form>
-              ) : (
-                <motion.form
-                  key="email-form"
-                  custom={direction}
-                  variants={formVariants}
-                  initial="enter"
-                  animate="center"
-                  exit="exit"
-                  onSubmit={handleEmailSubmit}
-                  noValidate
-                  className="space-y-4"
+                  Password
+                </label>
+                <Link
+                  href={forgotPasswordUrl}
+                  className="text-xs font-medium transition-colors"
+                  style={{ color: "var(--color-warning)" }}
+                  onMouseOver={(e) => (e.currentTarget.style.color = "var(--color-warning-hover)")}
+                  onMouseOut={(e) => (e.currentTarget.style.color = "var(--color-warning)")}
                 >
-                  {/* Email */}
-                  <AnimatedField index={0}>
-                    <label
-                      htmlFor="email"
-                      className="block text-sm font-medium mb-1.5"
-                      style={{ color: "var(--color-text)" }}
-                    >
-                      Email address
-                    </label>
-                    <input
-                      id="email"
-                      name="email"
-                      type="email"
-                      autoComplete="email"
-                      value={emailForm.email}
-                      onChange={handleEmailChange}
-                      placeholder="guest@example.com"
-                      className="w-full rounded-lg px-4 py-2.5 text-sm outline-none transition-all duration-150"
-                      style={inputStyle(errors.email)}
-                      onFocus={(e) => handleFocusStyle(e, errors.email)}
-                      onBlur={(e) => handleBlurStyle(e, errors.email)}
-                    />
-                    <ErrorMessage id="email-err" message={errors.email} />
-                  </AnimatedField>
+                  Forgot password?
+                </Link>
+              </div>
+              <div className="relative">
+                <input
+                  id="password"
+                  name="password"
+                  type={emailForm.showPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  value={emailForm.password}
+                  onChange={handleEmailChange}
+                  placeholder="••••••••"
+                  className="w-full rounded-lg px-4 py-2.5 pr-11 text-sm outline-none transition-all duration-150"
+                  style={inputStyle(errors.password)}
+                  onFocus={(e) => handleFocusStyle(e, errors.password)}
+                  onBlur={(e) => handleBlurStyle(e, errors.password)}
+                />
+                <motion.button
+                  type="button"
+                  onClick={() =>
+                    setEmailForm((prev) => ({
+                      ...prev,
+                      showPassword: !prev.showPassword,
+                    }))
+                  }
+                  whileTap={{ scale: 0.85 }}
+                  className="absolute inset-y-0 right-3 flex items-center transition-colors cursor-pointer"
+                  style={{ color: "var(--color-subtle)" }}
+                  aria-label={emailForm.showPassword ? "Hide password" : "Show password"}
+                >
+                  <EyeIcon open={emailForm.showPassword} />
+                </motion.button>
+              </div>
+              <ErrorMessage id="pw-err" message={errors.password} />
+            </AnimatedField>
 
-                  {/* Password */}
-                  <AnimatedField index={1}>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label
-                        htmlFor="password"
-                        className="block text-sm font-medium"
-                        style={{ color: "var(--color-text)" }}
-                      >
-                        Password
-                      </label>
-                      <Link
-                        href={forgotPasswordUrl}
-                        className="text-xs font-medium transition-colors"
-                        style={{ color: "var(--color-warning)" }}
-                        onMouseOver={(e) => (e.currentTarget.style.color = "var(--color-warning-hover)")}
-                        onMouseOut={(e) => (e.currentTarget.style.color = "var(--color-warning)")}
-                      >
-                        Forgot password?
-                      </Link>
-                    </div>
-                    <div className="relative">
-                      <input
-                        id="password"
-                        name="password"
-                        type={emailForm.showPassword ? "text" : "password"}
-                        autoComplete="current-password"
-                        value={emailForm.password}
-                        onChange={handleEmailChange}
-                        placeholder="••••••"
-                        className="w-full rounded-lg px-4 py-2.5 pr-11 text-sm outline-none transition-all duration-150"
-                        style={inputStyle(errors.password)}
-                        onFocus={(e) => handleFocusStyle(e, errors.password)}
-                        onBlur={(e) => handleBlurStyle(e, errors.password)}
-                      />
-                      <motion.button
-                        type="button"
-                        onClick={() =>
-                          setEmailForm((prev) => ({
-                            ...prev,
-                            showPassword: !prev.showPassword,
-                          }))
-                        }
-                        whileTap={{ scale: 0.85 }}
-                        className="absolute inset-y-0 right-3 flex items-center transition-colors cursor-pointer"
-                        style={{ color: "var(--color-subtle)" }}
-                        aria-label={emailForm.showPassword ? "Hide password" : "Show password"}
-                      >
-                        <EyeIcon open={emailForm.showPassword} />
-                      </motion.button>
-                    </div>
-                    <ErrorMessage id="pw-err" message={errors.password} />
-                  </AnimatedField>
-
-                  <AnimatedField index={2}>
-                    {apiError && (
-                      <p
-                        className="text-xs text-center mb-2 px-3 py-2 rounded-lg"
-                        style={{ color: "var(--color-danger)", background: "var(--color-danger-tint-6)" }}
-                      >
-                        {apiError}
-                      </p>
-                    )}
-                    <SubmitButton
-                      isSubmitting={isSubmitting}
-                      label="Sign In"
-                      loadingLabel="Signing in..."
-                    />
-                  </AnimatedField>
-                </motion.form>
+            <AnimatedField index={2}>
+              {apiError && (
+                <p
+                  className="text-xs text-center mb-2 px-3 py-2 rounded-lg"
+                  style={{ color: "var(--color-danger)", background: "var(--color-danger-tint-6)" }}
+                >
+                  {apiError}
+                </p>
               )}
-            </AnimatePresence>
-          </div>
-
-          {/* Divider + Signup link */}
-          <motion.div
-            className="mt-6 pt-5"
-            style={{ borderTop: "1px solid var(--color-border)" }}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.5, duration: 0.3 }}
-          >
-            <div className="flex flex-col items-center gap-3">
-              <p className="text-sm" style={{ color: "var(--color-subtle)" }}>
-                Don&apos;t have an account?
-              </p>
-              <Link
-                href={signupUrl}
-                className="w-full flex items-center justify-center rounded-full py-2.5 text-sm font-semibold transition-opacity hover:opacity-90"
-                style={{ background: "var(--color-primary)", color: "#fff" }}
-              >
-                Create Account
-              </Link>
-            </div>
-          </motion.div>
+              <SubmitButton
+                isSubmitting={isSubmitting}
+                label="Sign In"
+                loadingLabel="Signing in..."
+              />
+            </AnimatedField>
+          </form>
         </div>
       </motion.div>
     </div>
